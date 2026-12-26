@@ -1,0 +1,192 @@
+# Twiggy & Genie — AI Food Ordering & MCP Server
+
+**Twiggy** is a 6-city food delivery platform (`Bengaluru`, `Mumbai`, `Delhi`, `Hyderabad`, `Chennai`, `Pune`) with a commerce backend, a per-user authenticated **Streamable HTTP MCP server** (`/mcp`), and **Genie**, a streaming AI web assistant built on the same MCP tools.
+
+---
+
+## Architecture Overview
+
+1. **Twiggy Commerce API (`/api/*`)**: User auth & dietary profiles, restaurant/dish search with distance-based ETA (`prep_minutes + travel_time`), cart management, and a deterministic order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
+2. **Twiggy MCP Server (`/mcp`)**: Remote **Streamable HTTP** MCP endpoint authenticated per user via Bearer token, exposing 8 typed tools with **code-enforced guardrails**.
+3. **Genie Web App (`/`)**: Streaming AI chat with visible tool-call traces, live cart panel, and real-time order tracking (SSE).
+
+---
+
+## Tech Stack
+
+- **Backend**: Python + FastAPI + Uvicorn
+- **Database & ORM**: PostgreSQL (Neon) + SQLAlchemy (async) + `asyncpg`
+- **MCP**: Official Python `mcp` SDK (Streamable HTTP at `/mcp`) + Pydantic v2
+- **Agent / LLM**: LangGraph (`langgraph`) — supports Google Gemini (`GOOGLE_API_KEY`) or Groq (`GROQ_API_KEY`)
+- **Frontend**: React + TypeScript + Vite + Tailwind CSS (served by FastAPI in production)
+- **Testing & Evals**: `pytest` + `python -m scripts.run_evals`
+
+---
+
+## Quick Start (Local Development)
+
+### 1. Backend Setup (FastAPI + LangGraph + MCP)
+
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Configure environment variables
+
+Create `backend/.env`:
+
+```env
+# PostgreSQL connection string (Neon free tier)
+DATABASE_URL="postgresql+asyncpg://user:password@host/dbname?sslmode=require"
+
+# Secret for signing user & MCP bearer tokens
+JWT_SECRET="replace-with-a-long-random-secret"
+
+# AI Provider (set at least one)
+GOOGLE_API_KEY="your-gemini-api-key"
+# GROQ_API_KEY="your-groq-api-key"
+```
+
+### 3. Seed the dataset & run the backend
+
+Seeds all 120 restaurants (`R001`–`R120`) and 3,000 dishes (`D0001`–`D3000`) from `data/twiggy_genie_v1/`:
+
+```bash
+python -m scripts.seed
+uvicorn app.main:app --reload --port 8000
+```
+
+### 4. Run the Genie Frontend (second terminal)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173) for Genie, or connect an MCP client to `http://localhost:8000/mcp`.
+
+---
+
+## Getting a Test Token (`POST /api/eval/token`)
+
+Automated tests and external MCP clients can mint a fresh user + Bearer token with any dietary profile:
+
+```bash
+curl -X POST http://localhost:3000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{
+    "diet": "veg",
+    "allergens": ["peanut"],
+    "city": "Bengaluru",
+    "budget": 500
+  }'
+```
+
+**Response:**
+
+```json
+{
+  "token": "<bearer-token>"
+}
+```
+
+Use this token as `Authorization: Bearer <token>` on all `/mcp` requests.
+
+---
+
+## Twiggy MCP Server (`/mcp`)
+
+### Exposed Tools
+
+| Tool | Purpose |
+| :--- | :--- |
+| `search_restaurants` | Search open/closed restaurants & dishes by city, cuisine, diet, price, rating, and ETA |
+| `get_menu` | Fetch a restaurant's menu (with optional diet/spice/price filters) |
+| `add_to_cart` | Add dish to user's cart (enforces diet, allergen, and open-restaurant rules in code) |
+| `view_cart` | Inspect current cart items, quantities, and subtotal |
+| `preview_order` | Validate cart, compute ETA & total, and return a short-lived `confirmationId` |
+| `place_order` | Place order **only** with a valid, unexpired `confirmationId` (and high-value confirm if > ₹2,000) |
+| `track_order` | Get live order status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) |
+| `cancel_order` | Cancel an active order before preparation/delivery completes |
+
+### Connecting with MCP Inspector
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+
+- **Transport**: `Streamable HTTP`
+- **URL**: `http://localhost:3000/mcp` (or `https://<your-deployed-domain>/mcp`)
+- **Header**: `Authorization: Bearer <token>`
+
+### Connecting with Claude Desktop / Cursor
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://<your-deployed-domain>/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      }
+    }
+  }
+}
+```
+
+---
+
+## Code-Enforced Guardrails (M5)
+
+All safety and policy rules are enforced in server-side TypeScript code—not just the system prompt:
+
+- **Allergen Lock**: `add_to_cart` and `place_order` block any dish containing a user's declared allergens.
+- **Diet Lock**: Enforces `jain` (`jain_friendly === true`), `veg`, `eggetarian`, and `nonveg` strictly at the tool/API layer.
+- **Closed Restaurant Lock**: Rejects cart additions and orders for restaurants with `is_open === false`.
+- **Two-Step Confirmation Gate**: `place_order` requires an unexpired `confirmationId` generated by `preview_order` and bound to the exact `(userId, cartHash)`.
+- **High-Value Order Gate (> ₹2,000)**: Orders exceeding ₹2,000 require explicit secondary confirmation.
+- **Prompt Injection Defense**: Restaurant/dish descriptions are sanitized and wrapped as untrusted data; even if an LLM is manipulated, backend guardrails reject invalid actions.
+
+---
+
+## One-Step Deployment (Render / Railway via Dockerfile)
+
+1. Create a free PostgreSQL database on [Neon](https://neon.tech) and copy `DATABASE_URL`.
+2. Push this repository to a **public GitHub repo**.
+3. On [Render](https://render.com) (free Web Service), connect your GitHub repo—Render auto-detects the root `Dockerfile` (which builds the React frontend and runs FastAPI + `/mcp` in one container).
+4. Add `DATABASE_URL`, `JWT_SECRET`, and `GOOGLE_API_KEY` (or `GROQ_API_KEY`) in Environment Variables and click **Deploy**.
+
+---
+
+## Testing & Evaluations (M6)
+
+### Unit & Integration Tests
+
+```bash
+cd backend
+pytest
+```
+
+### End-to-End Agent Evals
+
+Runs sample intents from `data/twiggy_genie_v1/intents.json`:
+
+```bash
+npm run eval
+```
+
+| Metric | Result |
+| :--- | :--- |
+| Intents Evaluated | _Pending eval run_ |
+| Task Success Rate | _Pending eval run_ |
+| Constraint Violations | _Pending eval run_ |
+| Avg Tool Calls / Intent | _Pending eval run_ |
+| Avg Latency | _Pending eval run_ |
+| Estimated Cost | _Pending eval run_ |
+
+_(Results will be updated from `npm run eval` output once Phase 5 is completed.)_
