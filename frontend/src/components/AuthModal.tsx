@@ -22,9 +22,34 @@ export function AuthModal({ onSuccess }: { onSuccess: (user: UserProfile) => voi
     setAllergens((prev) => (prev.includes(item) ? prev.filter((a) => a !== item) : [...prev, item]))
   }
 
+  const validateForm = (): string | null => {
+    const cleanEmail = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return 'Please enter a valid email address.'
+    }
+    if (mode === 'login') {
+      if (!password) return 'Password is required.'
+      return null
+    }
+    if (name.trim().length < 2) return 'Name must be at least 2 characters.'
+    if (password.length < 6 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      return 'Password must be at least 6 characters and include a letter and a number.'
+    }
+    if (address.trim().length < 3) return 'Please enter a valid delivery address (at least 3 characters).'
+    if (!Number.isFinite(budget) || budget < 50 || budget > 50000) {
+      return 'Budget must be between ₹50 and ₹50,000.'
+    }
+    return null
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    const validationError = validateForm()
+    if (validationError) {
+      setError(validationError)
+      return
+    }
     setLoading(true)
     try {
       const res =

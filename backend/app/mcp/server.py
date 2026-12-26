@@ -1,6 +1,7 @@
 from contextvars import ContextVar
 from typing import Any
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -233,5 +234,6 @@ def create_mcp_asgi_app() -> ASGIApp:
         streamable_http_path="/",
         stateless_http=True,
         json_response=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     return MCPBearerAuthMiddleware(starlette_app)

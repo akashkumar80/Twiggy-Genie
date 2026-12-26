@@ -5,7 +5,7 @@ import jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import get_session_factory
 from app.models.entities import User
 
 
@@ -60,7 +60,6 @@ async def get_user_from_token(token: str, db: AsyncSession) -> User:
 
 async def get_current_user(
     authorization: str | None = Header(default=None),
-    db: AsyncSession = Depends(get_db),
 ) -> User:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
@@ -69,4 +68,5 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     token = authorization.split(" ", 1)[1].strip()
-    return await get_user_from_token(token, db)
+    async with get_session_factory()() as db:
+        return await get_user_from_token(token, db)

@@ -26,7 +26,13 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   const res = await fetch(path, { ...options, headers })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }))
-    throw new Error(err.detail || 'Request failed')
+    let msg = res.statusText || 'Request failed'
+    if (typeof err.detail === 'string') {
+      msg = err.detail
+    } else if (Array.isArray(err.detail) && err.detail.length > 0) {
+      msg = err.detail.map((d: { msg?: string }) => d.msg || 'Invalid input').join(', ')
+    }
+    throw new Error(msg)
   }
   return res.json()
 }
@@ -135,17 +141,18 @@ export async function streamChat(
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let receivedDoneOrError = false
 
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
     buffer += decoder.decode(value, { stream: true })
 
-    const chunks = buffer.split('\n\n')
+    const chunks = buffer.split(/\r?\n\r?\n/)
     buffer = chunks.pop() || ''
 
     for (const chunk of chunks) {
-      const lines = chunk.split('\n')
+      const lines = chunk.split(/\r?\n/)
       let eventType = 'message'
       let dataStr = ''
       for (const line of lines) {
@@ -159,8 +166,17 @@ export async function streamChat(
         handlers.onToolCall({ name: parsed.name, input: parsed.input, status: 'running' })
       else if (eventType === 'tool_result') handlers.onToolResult(parsed.name, parsed.output)
       else if (eventType === 'cart') handlers.onCart(parsed)
-      else if (eventType === 'done') handlers.onDone()
-      else if (eventType === 'error') handlers.onError(parsed.detail || 'Agent error')
+      else if (eventType === 'done') {
+        receivedDoneOrError = true
+        handlers.onDone()
+      } else if (eventType === 'error') {
+        receivedDoneOrError = true
+        handlers.onError(parsed.detail || 'Agent error')
+      }
     }
+  }
+
+  if (!receivedDoneOrError) {
+    handlers.onDone()
   }
 }

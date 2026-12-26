@@ -136,51 +136,69 @@ export default function App() {
     setStreaming(true)
 
     let fullReply = ''
-    await streamChat(
-      nextHistory.map((m) => ({ role: m.role, content: m.content })),
-      {
-        onToken: (tok) => {
-          fullReply += tok
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + tok } : m)),
-          )
+    try {
+      await streamChat(
+        nextHistory.map((m) => ({ role: m.role, content: m.content })),
+        {
+          onToken: (tok) => {
+            fullReply += tok
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + tok } : m)),
+            )
+          },
+          onToolCall: (trace: ToolTrace) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, tools: [...(m.tools || []), trace] } : m,
+              ),
+            )
+          },
+          onToolResult: (name, output) => {
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== assistantId) return m
+                const tools = [...(m.tools || [])]
+                const idx = tools.findLastIndex((t) => t.name === name && t.status === 'running')
+                if (idx >= 0) tools[idx] = { ...tools[idx], output, status: 'done' }
+                return { ...m, tools }
+              }),
+            )
+            if (name === 'place_order' || name === 'cancel_order') {
+              fetchOrders().then(setOrders).catch(() => {})
+            }
+          },
+          onCart: (updatedCart) => setCart(updatedCart),
+          onDone: () => {
+            setStreaming(false)
+            if (!fullReply) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId && !m.content
+                    ? { ...m, content: 'No response text was returned by the model.' }
+                    : m,
+                ),
+              )
+            } else {
+              speak(fullReply)
+            }
+          },
+          onError: (err) => {
+            setStreaming(false)
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, content: `Error: ${err}` } : m,
+              ),
+            )
+          },
         },
-        onToolCall: (trace: ToolTrace) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId ? { ...m, tools: [...(m.tools || []), trace] } : m,
-            ),
-          )
-        },
-        onToolResult: (name, output) => {
-          setMessages((prev) =>
-            prev.map((m) => {
-              if (m.id !== assistantId) return m
-              const tools = [...(m.tools || [])]
-              const idx = tools.findLastIndex((t) => t.name === name && t.status === 'running')
-              if (idx >= 0) tools[idx] = { ...tools[idx], output, status: 'done' }
-              return { ...m, tools }
-            }),
-          )
-          if (name === 'place_order' || name === 'cancel_order') {
-            fetchOrders().then(setOrders).catch(() => {})
-          }
-        },
-        onCart: (updatedCart) => setCart(updatedCart),
-        onDone: () => {
-          setStreaming(false)
-          if (fullReply) speak(fullReply)
-        },
-        onError: (err) => {
-          setStreaming(false)
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === assistantId ? { ...m, content: `Error: ${err}` } : m,
-            ),
-          )
-        },
-      },
-    )
+      )
+    } catch (err) {
+      setStreaming(false)
+      const msg = err instanceof Error ? err.message : 'Network error'
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, content: `Error: ${msg}` } : m)),
+      )
+    }
   }
 
   if (booting) {

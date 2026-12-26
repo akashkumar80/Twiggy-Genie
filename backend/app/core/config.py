@@ -34,8 +34,11 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60 * 24 * 7
 
     google_api_key: str = ""
+    google_model: str = "gemini-3.5-flash-lite"
     groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
     openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
 
     data_dir: Path = Path(__file__).resolve().parents[3] / "data" / "twiggy_genie_v1"
 

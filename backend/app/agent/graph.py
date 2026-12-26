@@ -11,34 +11,49 @@ from app.models.entities import User
 from app.services import commerce
 
 
-def get_llm():
-    if settings.google_api_key:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
-        return ChatGoogleGenerativeAI(
-            model="gemini-2.5-flash",
-            google_api_key=settings.google_api_key,
-            temperature=0.2,
-        )
+def get_llm_candidates() -> list[Any]:
+    llms: list[Any] = []
     if settings.groq_api_key:
         from langchain_groq import ChatGroq
 
-        return ChatGroq(
-            model="llama-3.3-70b-versatile",
-            groq_api_key=settings.groq_api_key,
-            temperature=0.2,
+        llms.append(
+            ChatGroq(
+                model=settings.groq_model,
+                groq_api_key=settings.groq_api_key,
+                temperature=0.2,
+                max_retries=1,
+            )
+        )
+    if settings.google_api_key:
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        llms.append(
+            ChatGoogleGenerativeAI(
+                model=settings.google_model,
+                google_api_key=settings.google_api_key,
+                max_retries=1,
+            )
         )
     if settings.openai_api_key:
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(
-            model="gpt-4o-mini",
-            api_key=settings.openai_api_key,
-            temperature=0.2,
+        llms.append(
+            ChatOpenAI(
+                model=settings.openai_model,
+                api_key=settings.openai_api_key,
+                temperature=0.2,
+                max_retries=1,
+            )
         )
-    raise RuntimeError(
-        "No LLM API key configured. Set GOOGLE_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY in backend/.env."
-    )
+    if not llms:
+        raise RuntimeError(
+            "No LLM API key configured. Set GROQ_API_KEY, GOOGLE_API_KEY, or OPENAI_API_KEY in backend/.env."
+        )
+    return llms
+
+
+def get_llm():
+    return get_llm_candidates()[0]
 
 
 def _time_of_day_hint() -> str:
@@ -263,8 +278,8 @@ def convert_messages(raw_messages: list[dict[str, str]]) -> list[Any]:
     return converted
 
 
-async def create_genie_agent(user: User):
-    llm = get_llm()
+async def create_genie_agent(user: User, llm_override: Any = None):
+    llm = llm_override or get_llm()
     tools = build_user_tools(user)
     recent_summary = await get_recent_orders_summary(user)
     prompt = build_system_prompt(user, recent_summary)
