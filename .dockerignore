@@ -1,0 +1,12 @@
+.git/
+.venv/
+backend/.venv/
+backend/.env
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+PLAN.md
+data/twiggy_genie_v1.zip
