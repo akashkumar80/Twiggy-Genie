@@ -77,7 +77,7 @@ Open [http://localhost:5173](http://localhost:5173) for Genie, or connect an MCP
 Automated tests and external MCP clients can mint a fresh user + Bearer token with any dietary profile:
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST http://localhost:8000/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{
     "diet": "veg",
