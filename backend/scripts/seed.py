@@ -1,10 +1,11 @@
 import asyncio
 import json
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.config import settings
-from app.database import get_session_factory, init_db
-from app.models import Dish, Restaurant
+from app.core.config import settings
+from app.core.database import get_session_factory, init_db
+from app.models.entities import Dish, Restaurant
 
 
 async def seed_database() -> None:
@@ -27,23 +28,14 @@ async def seed_database() -> None:
             print(f"Database already seeded ({existing_restaurants} restaurants, {existing_dishes} dishes).")
             return
 
-        for r in restaurants_data:
-            obj = await session.get(Restaurant, r["id"])
-            if obj is None:
-                session.add(Restaurant(**r))
-            else:
-                for k, v in r.items():
-                    setattr(obj, k, v)
+        stmt_r = pg_insert(Restaurant).values(restaurants_data).on_conflict_do_nothing(index_elements=["id"])
+        await session.execute(stmt_r)
 
-        await session.flush()
-
-        for d in dishes_data:
-            obj = await session.get(Dish, d["id"])
-            if obj is None:
-                session.add(Dish(**d))
-            else:
-                for k, v in d.items():
-                    setattr(obj, k, v)
+        chunk_size = 500
+        for i in range(0, len(dishes_data), chunk_size):
+            chunk = dishes_data[i : i + chunk_size]
+            stmt_d = pg_insert(Dish).values(chunk).on_conflict_do_nothing(index_elements=["id"])
+            await session.execute(stmt_d)
 
         await session.commit()
         print(f"Seeded {len(restaurants_data)} restaurants and {len(dishes_data)} dishes into PostgreSQL.")

@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     openai_api_key: str = ""
 
-    data_dir: Path = Path(__file__).resolve().parents[2] / "data" / "twiggy_genie_v1"
+    data_dir: Path = Path(__file__).resolve().parents[3] / "data" / "twiggy_genie_v1"
 
     @property
     def async_database_url(self) -> str:

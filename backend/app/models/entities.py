@@ -3,7 +3,7 @@ import uuid
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database import Base
+from app.core.database import Base
 
 
 def _utcnow() -> datetime:
@@ -124,4 +124,3 @@ class Order(Base):
 
     user: Mapped["User"] = relationship(back_populates="orders")
     restaurant: Mapped["Restaurant"] = relationship()
-
