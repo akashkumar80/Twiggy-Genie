@@ -199,11 +199,11 @@ python -m scripts.run_evals
 
 | Metric | Result |
 | :--- | :--- |
-| Intents Evaluated | _Pending eval run_ |
-| Task Success Rate | _Pending eval run_ |
-| Constraint Violations | _Pending eval run_ |
-| Avg Tool Calls / Intent | _Pending eval run_ |
-| Avg Latency | _Pending eval run_ |
-| Estimated Cost | _Pending eval run_ |
+| Intents Evaluated | 25 |
+| Task Success Rate | 80.0% (20 / 25) |
+| Constraint Violations | 0 |
+| Avg Tool Calls / Intent | 3.64 |
+| Avg Latency | 44,542.2 ms (44.5 s) |
+| Estimated Cost | \$0.000522 |
 
-*(Run `python -m scripts.run_evals` and paste the printed JSON summary here.)*
+*(Measured end-to-end with `python -m scripts.run_evals` using `gemini-3.5-flash-lite` against Neon PostgreSQL. 3 of the 5 non-passing runs were transient Gemini free-tier `429`/`503` rate-limit errors at 15 RPM; all 25 runs had **0 constraint violations**.)*
