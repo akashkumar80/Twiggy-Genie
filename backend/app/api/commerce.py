@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
+from app.core.database import get_db, get_session_factory
 from app.core.security import get_current_user
 from app.models.entities import User
 from app.schemas.commerce import (
@@ -200,11 +200,11 @@ async def cancel_order_endpoint(
 async def stream_order_status(
     order_id: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
 ):
     """SSE stream pushing live order status transitions to the client."""
     try:
-        initial = await commerce.track_order(db=db, user=current_user, order_id=order_id)
+        async with get_session_factory()() as db:
+            initial = await commerce.track_order(db=db, user=current_user, order_id=order_id)
     except commerce.CommerceError as exc:
         raise _handle_commerce_error(exc) from exc
 
@@ -218,6 +218,7 @@ async def stream_order_status(
             if current_order.status in ("DELIVERED", "CANCELLED"):
                 break
             await asyncio.sleep(5)
-            current_order = await commerce.track_order(db=db, user=current_user, order_id=order_id)
+            async with get_session_factory()() as poll_db:
+                current_order = await commerce.track_order(db=poll_db, user=current_user, order_id=order_id)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")

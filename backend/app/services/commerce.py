@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import uuid
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -328,6 +328,8 @@ async def update_cart_item(
     dish_id: str,
     quantity: int,
 ) -> CartResponse:
+    if quantity > 50:
+        raise CommerceError("Quantity cannot exceed 50 per item.", status_code=400)
     cart = await _get_or_create_cart(db, user)
     item = next((i for i in cart.items if i.dish_id == dish_id.strip()), None)
     if item is None:
@@ -469,7 +471,20 @@ async def place_order(
     eta_minutes = compute_eta_minutes(user.lat, user.lng, restaurant.lat, restaurant.lng, max_prep)
     order_id = f"ORD-{uuid.uuid4().hex[:8].upper()}"
 
-    conf.used = True
+    # Atomically claim the confirmation_id to prevent concurrent double-order race conditions
+    claim_stmt = (
+        update(OrderConfirmation)
+        .where(
+            OrderConfirmation.id == conf.id,
+            OrderConfirmation.user_id == user.id,
+            OrderConfirmation.used.is_(False),
+        )
+        .values(used=True)
+    )
+    claim_res = await db.execute(claim_stmt)
+    if claim_res.rowcount != 1:
+        raise CommerceError("This confirmation_id has already been used.", status_code=400)
+
     order = Order(
         id=order_id,
         user_id=user.id,
